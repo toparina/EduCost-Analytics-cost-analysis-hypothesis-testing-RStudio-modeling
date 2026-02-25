@@ -1,0 +1,213 @@
+---
+title: "Final Project"
+author: "Tatyana Oparina"
+date: "`r Sys.Date()`"
+documentclass: article
+geometry: margin=1in
+fontsize: 11pt
+output:
+  pdf_document:
+    toc: false
+    df_print: kable
+    fig_caption: false
+    number_sections: false
+    dev: pdf
+    highlight: tango
+  html_document:
+    theme: default
+    self_contained: true
+    toc: false
+    df_print: kable
+    fig_caption: false
+    number_sections: false
+    smart: true
+    dev: svg
+---
+
+```{r setup, include = FALSE}
+# DO NOT ALTER THIS CHUNK
+# Set knitr options
+knitr::opts_chunk$set(
+  echo = TRUE,
+  eval = TRUE,
+  fig.width = 5,
+  fig.asp = 0.618,
+  out.width = "70%",
+  dpi = 120,
+  fig.align = "center",
+  cache = FALSE
+)
+# Load required packages
+suppressPackageStartupMessages(library(tidyverse))
+suppressPackageStartupMessages(library(infer))
+suppressPackageStartupMessages(library(modelr))
+suppressPackageStartupMessages(library(broom))
+# Load dataset
+college <- read_rds("/Users/tatyana/Desktop/college.rds") %>%
+  type_convert(
+    na=combine("", "NA", "PrivacySuppressed")
+  )
+# Set seed
+set.seed(98261936)
+```
+
+## Introduction
+
+My question is “Is there a difference in means of attendance cost between distance-education-only and blended learning across institutions within an academic year?.
+
+Column name: DISTANCEONLY (flag for distance-education-only) is an explanatory variable and is categorical. '0' indicates an institution that has blended learning or provides different course delivery methods; '1' indicates distance learning only institution.
+COSTT4_A (average cost of attendance) is a response variable.
+Since, I have a continuous response value and categorical explanatory variable, I will use the hypothesis test.
+
+Online education, or distance education, is a popular and accessible way for the public to pursue education. While many factors may influence the choice of an institution, the cost of attendance is often considered the most. The question I proposed, may be of interest to returning, transferring, and new students.
+
+## Preprocessing
+
+```{r}
+college_reduced <- college %>%
+  select(COSTT4_A, DISTANCEONLY) %>%
+  mutate(DISTANCEONLY = recode(
+        DISTANCEONLY,
+        `1` = "Yes",
+        `0` = "No"))
+```
+
+```{r}
+college_renamed <- college_reduced %>%
+  rename(Distance_education_only = DISTANCEONLY, 
+         Average_Cost_of_Attendance = COSTT4_A)
+```
+
+``` {r}
+college_filtered <-college_renamed %>% filter (!is.na(Distance_education_only))
+```
+
+## Visualization 
+
+i. Histogram.
+
+```{r, fig.width = 10, fig.asp = 0.3}
+college_filtered %>%
+  ggplot() + 
+  geom_histogram(
+    mapping = aes(x = Average_Cost_of_Attendance, y =  ..density.., 
+                  fill = Distance_education_only), 
+    bin = 1, position = "identity", alpha = 0.65) + 
+    facet_wrap(~Distance_education_only) +
+    labs(title = 'Distance-only vs Blended Learning', 
+      x = 'Average Cost of Attendance', y = "Count") + 
+       xlim(0,93000)
+```
+
+'No' histogram is right-skewed and unimodal. It has a signle outlier on the right at 93,704. The center is roughly at 37,500 and the peak is at 12,500. This histogram has a larger range, from 0 to 75,000.
+'Yes' histogram is right-skewed and unimodal. There are no outliers. The center is roughly at 25,000 and the peak is at 18,750. This histogram has a smaller range, from 12,500 to 37,500.
+
+ii. Scatter Plot.
+
+```{r, fig.width = 6, fig.asp = 0.3}
+college_filtered %>% 
+  ggplot() + 
+  geom_boxplot(aes(x = Average_Cost_of_Attendance, 
+                   y = Distance_education_only), 
+               color = "grey", fill = 'lavender') + 
+         labs(title = 'Distance-education-only vs Blended Learning', 
+              x = "Average Cost of Attendance",
+              y="Distance Education Only")
+```
+
+'Yes' box plot has a positive (right) skew. It has a median at 18,750 and IQR roughly of 7,500.
+'No' box plot has a positive (right) skew; this boxplot has a larger IQR (roughly around 20,000). It has a median at 21,875. It has a single outlier, all the way on the right.
+range
+
+iii. Violin.
+
+```{r}
+ggplot(college_filtered, aes(x = Average_Cost_of_Attendance, 
+                             y = Distance_education_only)) +
+  geom_violin() +
+  labs(title = "Distance-education-only vs Blended Learning.", 
+       x = "Average Cost of Attendance", y = 'Distance Education Only')
+```
+
+'Yes' plot doesn't have tails and it is the most dense at roughly 16,000.
+'No' plot has a long right tail and it is the most dense at 12,500.
+
+## Summary Statistics
+
+i.For Average_Cost_of_Attendance (continuous variable).
+
+```{r}
+college_filtered %>%
+  group_by(Distance_education_only) %>%
+  summarise(
+    Mean = mean(Average_Cost_of_Attendance, na.rm = TRUE),
+    Median = median(Average_Cost_of_Attendance, na.rm = TRUE),
+    SD = sd(Average_Cost_of_Attendance, na.rm = TRUE),
+    IQR = IQR(Average_Cost_of_Attendance, na.rm = TRUE),
+    Minimum = min(Average_Cost_of_Attendance, na.rm = TRUE),
+    Maximum = max(Average_Cost_of_Attendance, na.rm = TRUE))
+```
+
+ii. For Distance_education_only (categorical variable).
+
+```{r}
+college_filtered %>%
+  group_by(Distance_education_only) %>%
+  summarise(count = n())
+```
+
+## Data Analysis
+
+The Question. “Is there a difference in means of attendance cost between distance-education-only and blended learning across institutions within an academic year?.
+
+Null hypothesis. There is no difference in means of attendance cost between distance-education-only and blended learning across institutions within an academic year.
+
+Alternative hypothesis. There is a difference in means of attendance cost between distance-education-only and blended learning across institutions within an academic year.
+
+Test statistic is the difference in means of attendance cost between distance-education-only and blended learning across institutions.
+
+Two-sided test.
+
+```{r}
+college_null <- college_filtered %>%
+  specify(Average_Cost_of_Attendance ~ Distance_education_only) %>%
+  hypothesize(null = "independence") %>%
+  generate(10000, type = "permute") %>%
+  calculate(stat = "diff in means", order = c('Yes','No'))
+```
+This code chunk generates the null distribution; these four functions are required to generate a null distribution. The specify function, uses response and explanatory variables. Hypothesize function is used to assume that variables are independent. Generate function runs simulation assigned number of times (10,000) to generate the distribution. And the calculate function, calculates the null distribution based on the simulations.
+
+```{r}
+college_obs_stat <- college_filtered%>%
+   specify(formula = Average_Cost_of_Attendance ~ Distance_education_only) %>%
+   calculate(stat = "diff in means", order = c('Yes','No'))
+```
+This code chunk calculates the observed statistic.
+
+```{r}
+college_null %>%
+  get_p_value(obs_stat = college_obs_stat, direction = "both")
+```
+This code chunk calculates the p-value.
+
+```{r}
+college_null %>%
+  visualize() +
+  shade_p_value(obs_stat = college_obs_stat, direction = "both") + 
+  labs(title = "Distance vs Blended Learning Null Distribution", 
+       x = "The Difference in Means of Distance and Blended Learning", 
+       y = "Count")
+```
+This code chunk visualizes the simulated null distribution and the p-value.
+
+The p-value is 0.0548 and is higher than _a_, meaning that it is likely tp observe the data even if the null hypothesis is true; therefore we do not reject the null hypothesis due to lack of sufficient evidence. 
+
+This means that there is not enough evidence that there is a difference in means of attendance cost between distance-education-only and blended learning across institutions within an academic year.
+
+## Conclusion
+
+This project investigated the difference in average attendance cost between distance-education-only and blended learning across institutions within an academic year. To analyze the difference in means, a statistical inference method was used through application of hypothesis testing. To visualize variation and covariation of the variables, the following graphs were generated: histogram, box plot, violin. The visualizations were consistent with summery statistics.
+
+The data analysis revealed that p-value was above the threshold of significance _a_, indicating insufficient evidence to support the alternative hypothesis. Consequently, the null hypothesis could not be rejected. Based on that, the analysis did not find statistically significant evidence to determine whether there is a difference in average cost of attendance between distance-learning and blended learning across the institutions within an academic year.
+
+The findings were insufficient to imply the difference in average cost of attendance. Further investigation is recommended and may include collecting a larger sample size of the most recent data. 
